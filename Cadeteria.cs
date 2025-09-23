@@ -37,79 +37,38 @@ namespace EspacioCadeteria
             this.ListadoCadetes.Add(cadete);
         }
 
-        public void Cargar(ExtensionArchivo selectedExten)
-        {
-            string currentDirectory = Directory.GetCurrentDirectory();
-            if (currentDirectory.Contains("bin" + Path.DirectorySeparatorChar))
-            {
-                currentDirectory = Directory.GetParent(currentDirectory).Parent.Parent.FullName;
-            }
-            string fileNameCadetes = "datosCadetes.";
-            string fileNameCadeteria = "datosCadeteria.";
-            fileNameCadetes += selectedExten.ToString();
-            fileNameCadeteria += selectedExten.ToString();
-            string fullPathCadetes = currentDirectory + "\\" + fileNameCadetes;
-            string fullPathCadeteria = currentDirectory + "\\" + fileNameCadeteria;
-            Cadeteria cad;
-            bool exFPCS = File.Exists(fullPathCadetes);
-            bool exFPC = File.Exists(fullPathCadeteria);
-            if (!File.Exists(fullPathCadetes) && !File.Exists(fullPathCadeteria))
-            {
-                DataBreeder dataBreeder = new DataBreeder();
-                if (!File.Exists(fullPathCadetes))
-                {
-                    dataBreeder.BreedDataCadete(selectedExten);
-                }
-                if (!File.Exists(fullPathCadeteria))
-                {
-                    dataBreeder.BreedDataCadeteria(selectedExten);
-                }
-            }
 
-            switch (selectedExten)
-            {
-                case ExtensionArchivo.json:
-                    AccesoADatosJSON dataJSON = new();
-                    this.ListadoCadetes = dataJSON.CargarCadeteDeArchivo(fullPathCadetes);
-                    cad = dataJSON.CargarCadeteriaDeArchivo(fullPathCadeteria);
-                    this.Nombre = cad.Nombre;
-                    this.Telefono = cad.Telefono;
-                    break;
-                case ExtensionArchivo.csv:
-                    AccesoADatosCSV dataCSV = new();
-                    this.ListadoCadetes = dataCSV.CargarCadeteDeArchivo(fullPathCadetes);
-                    cad = dataCSV.CargarCadeteriaDeArchivo(fullPathCadeteria);
-                    this.Nombre = cad.Nombre;
-                    this.Telefono = cad.Telefono;
-                    break;
-
-            }
-
-            // DataBreeder unico de la implementacion planteada para la prueba de los datos 
-
-        }
-
-        public void Informe()
+        public Informe Informe()
         {
             IEnumerable<Pedido> pedidosEntregados =
                 from pedido in this.ListadoPedidos
                 where pedido.Estado == EstadoPedido.Entregado
                 select pedido;
-            decimal totalRealizados = pedidosEntregados.Count();
+            int totalRealizados = pedidosEntregados.Count();
             decimal pagaACadetes = 0;
             ListadoCadetes.ForEach(c => pagaACadetes += JornalACobrar(c.Id));
             decimal gananciaBruta = pedidosEntregados
                                     .Sum(p => p.MontoAPagar);
-            ResumenCadeteria resumenCadeteria = new();
-            List<ResumenCadete> resumenCadete = new();
-         
+            Informe informeCadeteria = new();
+            List<ResumenCadete> resumenesCadetes = new();
             this.ListadoCadetes.ForEach(c =>
             {
                 var pedidosEntregadosCadete = pedidosEntregados.Where(p => p.CadeteEncargado.Id == c.Id);
-                decimal cantidadPedidosEntregados = pedidosEntregadosCadete.Count();
-                decimal distribucionProcentual = (cantidadPedidosEntregados / totalRealizados) * 100;
-            });
 
+                ResumenCadete resumenCadete = new();
+                resumenCadete.PedidosEntregados = (from pedido in pedidosEntregados where pedido.CadeteEncargado.Id == c.Id select pedido.Nro).ToList();
+                int cantidadEntregada = pedidosEntregadosCadete.Count();
+                resumenCadete.CantidadPedidosRealizados = cantidadEntregada;
+                resumenCadete.CadeteId = c.Id;
+                resumenCadete.ProporcionEntragada = cantidadEntregada / totalRealizados;
+                resumenesCadetes.Add(resumenCadete);
+                pagaACadetes += JornalACobrar(c.Id);
+            });
+            informeCadeteria.CantidadPedidosRealizados = totalRealizados;
+            informeCadeteria.GananciaBruta = gananciaBruta;
+            informeCadeteria.PagaACadetes = pagaACadetes;
+            informeCadeteria.ResumenActividadCadetes = resumenesCadetes;
+            return informeCadeteria;
         }
 
         public List<Tuple<int, int>> MostrarAsignacionPedidos()
@@ -122,7 +81,7 @@ namespace EspacioCadeteria
         public void AsignarCadeteAPedidos(int idPed, int idCad)
         {
             Pedido ped = this.ListadoPedidos.Find(p => p.Nro.Equals(idPed));
-            ped.CambiarEstadoPedido(EstadoPedido.Activo);
+            CambiarEstadoPedido(idPed, (int)EstadoPedido.Activo);
             Cadete cad = this.ListadoCadetes.Find(c => c.Id.Equals(idCad));
             ped.CadeteEncargado = cad;
         }
@@ -136,23 +95,32 @@ namespace EspacioCadeteria
             }
         }
 
-        public void ReasignarPedido(int nroPed, int idOrigen, int idDestino)
+        public void ReasignarPedido(int nroPed, int idDestino)
         {
             Pedido ped = this.ListadoPedidos.Find(p => p.Nro.Equals(nroPed));
             Cadete cad = this.ListadoCadetes.Find(c => c.Id.Equals(idDestino));
-            if (!ped.Equals(null) && ped.CadeteEncargado.Id.Equals(idOrigen) && !cad.Equals(null))
+            if (!ped.Equals(null) && !cad.Equals(null))
             {
                 ped.CadeteEncargado = cad;
             }
         }
 
-        // Alta de pedido aleatoria
-        public Pedido AltaPedidos(int nro)
+        public void AltaPedidos(Pedido pedido)
+        {
+            this.ListadoPedidos.Add(pedido);
+        }
+
+        public void CambiarEstadoPedido(int nroPedido, int estadoPedido)
+        {
+            Pedido pedido = ListadoPedidos.Find(p => p.Nro == nroPedido);
+            pedido.Estado = (EstadoPedido)estadoPedido;
+        }
+
+        public void CargarPedidoAuto()
         {
             DataBreeder dbr = new DataBreeder();
-            Pedido pedido = dbr.BreedDataPedido(nro);
-            string montoAPagarFormatted = pedido.MontoAPagar.ToString("C", new CultureInfo("es-Ar"));
-            return pedido;
+            Pedido pedido = dbr.generarPedido(this.ListadoPedidos.Count());
+            this.ListadoPedidos.Add(pedido);
         }
 
     }
